@@ -45,7 +45,6 @@ const KAMERALAR = {
 };
 
 const streamCache = {};
-// Listeyi otomatik olarak cache'e tanımlıyoruz
 for (const slug of Object.keys(KAMERALAR)) {
     streamCache[slug] = { url: null, lastUpdated: null, nextRetry: 0 };
 }
@@ -67,10 +66,18 @@ async function initBrowser() {
     return globalBrowser;
 }
 
+// KRİTİK YAMA 1: isLinkAlive fonksiyonuna gerçek tarayıcı kimliği eklendi
 async function isLinkAlive(url) {
     if (!url) return false;
     try {
-        const response = await fetch(url, { method: 'GET', timeout: 5000 });
+        const response = await fetch(url, { 
+            method: 'GET', 
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Referer': 'https://tv.kayseri.bel.tr/'
+            },
+            timeout: 5000 
+        });
         return response.ok;
     } catch (error) {
         return false;
@@ -85,9 +92,6 @@ async function fetchCameraUrl(slug) {
     let foundUrl = null;
     let page = null;
 
-    // --------------------------------------------------------
-    // AŞAMA 1: HIZLI MOD
-    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -133,9 +137,6 @@ async function fetchCameraUrl(slug) {
 
     console.log(`⚠️ [WORKER] Hızlı mod başarısız: ${slug}. İnsan moduna geçiliyor...`);
 
-    // --------------------------------------------------------
-    // AŞAMA 2: TAM İNSAN MODU (Resimli, Tıklamalı)
-    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -159,7 +160,6 @@ async function fetchCameraUrl(slug) {
                 await page.setExtraHTTPHeaders({ 'Referer': targetUrl });
                 await page.goto(iframeSrc, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(()=>{});
                 
-                // KRİTİK YAMA BURADA: Null gelirse varsayılan 1280x720 çözünürlük kullan
                 const { width, height } = page.viewport() || { width: 1280, height: 720 };
                 
                 await page.mouse.move(width / 2, height / 2);
@@ -178,7 +178,7 @@ async function fetchCameraUrl(slug) {
 
         if (foundUrl) {
             streamCache[slug] = { url: foundUrl, lastUpdated: new Date().toISOString(), nextRetry: 0 };
-            console.log(`✅ [WORKER] Yeni link kaydedildi (Tam İnsan Modu): ${slug}`);
+            console.log(`✅ [WORKER] Yeni link kaydedildi: ${slug}`);
         } else {
             streamCache[slug].nextRetry = Date.now() + (30 * 60 * 1000); 
             console.log(`❌ [WORKER] Kamera kapalı: ${slug}. 30 dk Kara Liste.`);
@@ -191,6 +191,7 @@ async function fetchCameraUrl(slug) {
     }
 }
 
+// KRİTİK YAMA 2: Çakışmayı önlemek için rekürsif (sıralı) döngü mantığı
 async function checkAndUpdateCameras() {
     console.log("\n🔍 [KONTROL] Kameralar kontrol ediliyor...");
     const slugs = Object.keys(streamCache);
@@ -208,21 +209,24 @@ async function checkAndUpdateCameras() {
                 console.log(`⚡ [AKTİF] ${slug} tokeni yaşıyor.`);
                 continue; 
             } else {
-                console.log(`💀 [ÖLÜ] ${slug} tokeni yenileniyor...`);
+                console.log(`💀 [SÜRESİ DOLMUŞ] ${slug} tokeni yenileniyor...`);
             }
         } else {
             console.log(`🔎 [İLK ÇEKİM] ${slug} aranıyor...`);
         }
 
         await fetchCameraUrl(slug);
-        await new Promise(r => setTimeout(r, 3000)); 
+        await new Promise(r => setTimeout(r, 2000)); // İki kamera arası 2 saniye nefes payı
     }
-    console.log("💤 [KONTROL BİTTİ] 3 dakika sonra tekrar bakılacak.\n");
+    
+    console.log("💤 [KONTROL BİTTİ] 3 dakika dinlenmeye geçiliyor...\n");
+    // Tüm kameralar bittikten sonra tam 3 dakika bekle ve işlemi tekrar başlat
+    setTimeout(checkAndUpdateCameras, 3 * 60 * 1000); 
 }
 
 initBrowser().then(() => {
+    // Sistemi ilk kez tetikle, gerisini checkAndUpdateCameras kendi halledecek
     checkAndUpdateCameras(); 
-    setInterval(checkAndUpdateCameras, 3 * 60 * 1000); 
 });
 
 // ==========================================
@@ -250,7 +254,6 @@ app.get('/play/:slug', (req, res) => {
     }
 });
 
-// OTOMATİK IPTV LİSTESİ OLUŞTURUCU (Tüm Liste)
 app.get('/iptv.m3u', (req, res) => {
     const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
     let m3uContent = "#EXTM3U\n\n";
@@ -263,7 +266,6 @@ app.get('/iptv.m3u', (req, res) => {
     res.send(m3uContent);
 });
 
-// TEKİL IPTV OLUŞTURUCU
 app.get('/iptv/:slug.m3u', (req, res) => {
     const slug = req.params.slug;
     const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
@@ -278,12 +280,10 @@ app.get('/iptv/:slug.m3u', (req, res) => {
 
 app.get('/ping', (req, res) => res.status(200).send("Ayaktayım, 30 kameralı Kayseri API çalışıyor! 🚀"));
 
-// ALARM SİSTEMİ
 const SUNUCU_URL = "https://kayseri-mobese-api.onrender.com/ping"; 
 setInterval(async () => {
     try {
         const response = await fetch(SUNUCU_URL);
-        console.log(`⏰ [ALARM] Sunucu uyandırıldı! Durum: ${response.status}`);
     } catch (error) {}
 }, 14 * 60 * 1000); 
 
