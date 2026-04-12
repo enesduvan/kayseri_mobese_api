@@ -9,14 +9,46 @@ const app = express();
 app.use(cors());
 
 // ==========================================
-// 1. IN-MEMORY CACHE & MOLA SİSTEMİ (KAYSERİ KAMERALARI)
+// 1. KAMERA LİSTESİ VE CACHE SİSTEMİ (30 KAMERA)
 // ==========================================
-const streamCache = {
-    'cumhuriyet-meydani-2': { url: null, lastUpdated: null, nextRetry: 0 },
-    'hisarcik-divan-ust': { url: null, lastUpdated: null, nextRetry: 0 },
-    'talas-parasut-alani': { url: null, lastUpdated: null, nextRetry: 0 },
-    'tekir-gondol-ust': { url: null, lastUpdated: null, nextRetry: 0 }
+const KAMERALAR = {
+    'tekir-cesmeler': 'Tekir Çeşmeler',
+    'tekir-pist': 'Tekir Pist',
+    'cumhuriyet-meydani-2': 'Cumhuriyet Meydanı 2',
+    'tekir-gondol-ust': 'Tekir Gondol Üst',
+    'tekir-gondol-alt': 'Tekir Gondol Alt',
+    'tekir-erciyes': 'Tekir Erciyes',
+    'hisarcik-divan-ust': 'Hisarcık Divan Üst',
+    'tekir-otopark': 'Tekir Otopark',
+    'cumhuriyet-meydani-ust': 'Cumhuriyet Meydanı Üst',
+    'hacilar-karakulak-ust': 'Hacılar Karakulak Üst',
+    'toren-alani': 'Tören Alanı',
+    'hacilar-lifos-ust': 'Hacılar Lifos Üst',
+    'talas-osmanli-sokagi': 'Talas Osmanlı Sokağı',
+    'buz-pisti': 'Buz Pisti',
+    'cumhuriyet-meydani': 'Cumhuriyet Meydanı',
+    'hisarcik-keven-alt': 'Hisarcık Keven Alt',
+    'hacilar-kizak-alani': 'Hacılar Kızak Alanı',
+    'mehmet-safak-yasam-parki': 'Mehmet Şafak Yaşam Parkı',
+    'develi-kultepe-ust': 'Develi Kültepe Üst',
+    'sivas-caddesi': 'Sivas Caddesi',
+    'hacilar-otopark': 'Hacılar Otopark',
+    'bunyan-meydan': 'Bünyan Meydan',
+    'develi-kanis-ust': 'Develi Kaniş Üst',
+    'tekir-seyir-alani-1': 'Tekir Seyir Alanı 1',
+    'ali-dagi-360-kafe': 'Ali Dağı 360 Kafe',
+    'hisarcik-kizak-alani': 'Hisarcık Kızak Alanı',
+    'hulusi-akar-camii': 'Hulusi Akar Camii',
+    'hacilar-lifos-alt': 'Hacılar Lifos Alt',
+    'duvenonu-2': 'Düvenönü 2',
+    'valilik': 'Valilik'
 };
+
+const streamCache = {};
+// Listeyi otomatik olarak cache'e tanımlıyoruz
+for (const slug of Object.keys(KAMERALAR)) {
+    streamCache[slug] = { url: null, lastUpdated: null, nextRetry: 0 };
+}
 
 let globalBrowser = null;
 
@@ -53,9 +85,6 @@ async function fetchCameraUrl(slug) {
     let foundUrl = null;
     let page = null;
 
-    // --------------------------------------------------------
-    // AŞAMA 1: HIZLI MOD (Resimleri Engelle, Hızlıca Kontrol Et)
-    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -63,11 +92,9 @@ async function fetchCameraUrl(slug) {
         
         page.on('request', request => {
             const url = request.url();
-            // KAYSERİ FİLTRESİ
             if (url.includes('.m3u8') && (url.includes('_tk') || url.includes('chunklist'))) {
                 foundUrl = url;
             }
-            // HIZLI MOD: Resimleri ve fontları engelle
             if (['image', 'font', 'stylesheet'].includes(request.resourceType())) {
                 request.abort();
             } else {
@@ -84,8 +111,6 @@ async function fetchCameraUrl(slug) {
             if (iframeSrc) {
                 await page.setExtraHTTPHeaders({ 'Referer': targetUrl });
                 await page.goto(iframeSrc, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(()=>{});
-                
-                // Sadece 5 saniye bekle (Hızlı deneme)
                 for(let i = 0; i < 5; i++) {
                     if (foundUrl) break;
                     await new Promise(r => setTimeout(r, 1000));
@@ -93,23 +118,18 @@ async function fetchCameraUrl(slug) {
             }
         }
     } catch (error) {
-        // Hataları yut
     } finally {
         if (page) await page.close();
     }
 
-    // Eğer Hızlı Modda bulduysa, hemen kaydet ve çık!
     if (foundUrl) {
         streamCache[slug] = { url: foundUrl, lastUpdated: new Date().toISOString(), nextRetry: 0 };
-        console.log(`⚡ [WORKER] Hızlı Mod Başarılı (Resimsiz): ${slug}`);
+        console.log(`⚡ [WORKER] Hızlı Mod Başarılı: ${slug}`);
         return; 
     }
 
-    console.log(`⚠️ [WORKER] Hızlı mod başarısız oldu: ${slug}. Tam İnsan moduna (Resimli) geçiliyor...`);
+    console.log(`⚠️ [WORKER] Hızlı mod başarısız: ${slug}. İnsan moduna geçiliyor...`);
 
-    // --------------------------------------------------------
-    // AŞAMA 2: TAM İNSAN MODU (Her Şeyi Yükle, Bekle, Tıkla)
-    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -117,11 +137,9 @@ async function fetchCameraUrl(slug) {
         
         page.on('request', request => {
             const url = request.url();
-            // KAYSERİ FİLTRESİ
             if (url.includes('.m3u8') && (url.includes('_tk') || url.includes('chunklist'))) {
                 foundUrl = url;
             }
-            // TAM İNSAN MODU: Hiçbir şeyi engelleme, normal tarayıcı gibi davran!
             request.continue();
         });
 
@@ -143,7 +161,6 @@ async function fetchCameraUrl(slug) {
                 await page.mouse.click(width / 2, height / 2).catch(() => {});
                 await page.keyboard.press('Space').catch(() => {});
                 
-                // 15 Saniye sabırla bekle
                 for(let i = 0; i < 15; i++) {
                     if (foundUrl) break;
                     await new Promise(r => setTimeout(r, 1000));
@@ -156,7 +173,7 @@ async function fetchCameraUrl(slug) {
             console.log(`✅ [WORKER] Yeni link kaydedildi (Tam İnsan Modu): ${slug}`);
         } else {
             streamCache[slug].nextRetry = Date.now() + (30 * 60 * 1000); 
-            console.log(`❌ [WORKER] Kamera kapalı veya engellendi: ${slug}. 30 dk Kara Liste.`);
+            console.log(`❌ [WORKER] Kamera kapalı: ${slug}. 30 dk Kara Liste.`);
         }
     } catch (error) {
         console.error(`⚠️ [WORKER] Hata (${slug}):`, error.message);
@@ -174,21 +191,19 @@ async function checkAndUpdateCameras() {
         const currentData = streamCache[slug];
         
         if (Date.now() < currentData.nextRetry) {
-            const kalanDk = Math.ceil((currentData.nextRetry - Date.now()) / 60000);
-            console.log(`⏳ [MOLA] ${slug} kapalı. ${kalanDk} dk boyunca Chrome açılmayacak.`);
             continue; 
         }
 
         if (currentData.url) {
             const alive = await isLinkAlive(currentData.url);
             if (alive) {
-                console.log(`⚡ [MÜKEMMEL] ${slug} tokeni YAŞIYOR. Tarayıcı açılmadı.`);
+                console.log(`⚡ [AKTİF] ${slug} tokeni yaşıyor.`);
                 continue; 
             } else {
-                console.log(`💀 [SÜRESİ DOLDU] ${slug} tokeni ölmüş. Yenileniyor...`);
+                console.log(`💀 [ÖLÜ] ${slug} tokeni yenileniyor...`);
             }
         } else {
-            console.log(`🔎 [İLK KURULUM / YENİDEN DENEME] ${slug} aranıyor...`);
+            console.log(`🔎 [İLK ÇEKİM] ${slug} aranıyor...`);
         }
 
         await fetchCameraUrl(slug);
@@ -202,6 +217,9 @@ initBrowser().then(() => {
     setInterval(checkAndUpdateCameras, 3 * 60 * 1000); 
 });
 
+// ==========================================
+// 4. API VE YAYIN ROTASI (ENDPOINTS)
+// ==========================================
 app.get('/kamera/:slug', (req, res) => {
     const slug = req.params.slug;
     if (!streamCache[slug]) return res.status(404).json({ status: "error", message: "Geçersiz kamera." });
@@ -210,7 +228,7 @@ app.get('/kamera/:slug', (req, res) => {
     if (cameraData.url) {
         return res.json({ status: "success", streamUrl: cameraData.url, cached: true, lastUpdated: cameraData.lastUpdated });
     } else {
-        return res.status(503).json({ status: "error", message: "Kamera linki şu an arka planda hazırlanıyor veya kamera kapalı." });
+        return res.status(503).json({ status: "error", message: "Kamera linki hazırlanıyor veya kapalı." });
     }
 });
 
@@ -224,37 +242,35 @@ app.get('/play/:slug', (req, res) => {
     }
 });
 
+// OTOMATİK IPTV LİSTESİ OLUŞTURUCU (Tüm Liste)
 app.get('/iptv.m3u', (req, res) => {
     const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
     let m3uContent = "#EXTM3U\n\n";
-    m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", CUMHURİYET MEYDANI\n" + `${baseUrl}/play/cumhuriyet-meydani-2\n\n`;
-    m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", HİSARCIK DİVAN\n" + `${baseUrl}/play/hisarcik-divan-ust\n\n`;
-    m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", TALAS PARAŞÜT\n" + `${baseUrl}/play/talas-parasut-alani\n\n`;
-    m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", TEKİR GONDOL\n" + `${baseUrl}/play/tekir-gondol-ust\n\n`;
+    
+    for (const [slug, name] of Object.entries(KAMERALAR)) {
+        m3uContent += `#EXTINF:-1 tvg-id="" tvg-logo="" group-title="Kayseri", ${name}\n${baseUrl}/play/${slug}\n\n`;
+    }
+    
     res.setHeader('Content-Type', 'audio/x-mpegurl');
     res.send(m3uContent);
 });
 
+// TEKİL IPTV OLUŞTURUCU
 app.get('/iptv/:slug.m3u', (req, res) => {
     const slug = req.params.slug;
     const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
     if (!streamCache[slug]) return res.status(404).send("Geçersiz kamera.");
     
-    const isimler = { 
-        'cumhuriyet-meydani-2': 'CUMHURİYET MEYDANI', 
-        'hisarcik-divan-ust': 'HİSARCIK DİVAN', 
-        'talas-parasut-alani': 'TALAS PARAŞÜT', 
-        'tekir-gondol-ust': 'TEKİR GONDOL' 
-    };
+    const name = KAMERALAR[slug] || "KAYSERİ KAMERASI";
+    let m3uContent = "#EXTM3U\n\n" + `#EXTINF:-1 tvg-id="" tvg-logo="" group-title="Kayseri", ${name}\n` + `${baseUrl}/play/${slug}\n`;
     
-    let m3uContent = "#EXTM3U\n\n" + `#EXTINF:-1 tvg-id="" tvg-logo="" group-title="Kayseri", ${isimler[slug] || "KAYSERİ KAMERASI"}\n` + `${baseUrl}/play/${slug}\n`;
     res.setHeader('Content-Type', 'audio/x-mpegurl');
     res.send(m3uContent);
 });
 
-app.get('/ping', (req, res) => res.status(200).send("Ayaktayım, Kayseri API çalışıyor! 🚀"));
+app.get('/ping', (req, res) => res.status(200).send("Ayaktayım, 30 kameralı Kayseri API çalışıyor! 🚀"));
 
-// ALARM SİSTEMİ: Yeni Render adresini pingler
+// ALARM SİSTEMİ
 const SUNUCU_URL = "https://kayseri-mobese-api.onrender.com/ping"; 
 setInterval(async () => {
     try {
@@ -264,4 +280,4 @@ setInterval(async () => {
 }, 14 * 60 * 1000); 
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Çift Aşamalı Kayseri Sunucu Aktif! Port: ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Çift Aşamalı (30 Kameralı) Kayseri Sunucu Aktif! Port: ${PORT}`));
