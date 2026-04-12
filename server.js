@@ -85,6 +85,9 @@ async function fetchCameraUrl(slug) {
     let foundUrl = null;
     let page = null;
 
+    // --------------------------------------------------------
+    // AŞAMA 1: HIZLI MOD
+    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -130,6 +133,9 @@ async function fetchCameraUrl(slug) {
 
     console.log(`⚠️ [WORKER] Hızlı mod başarısız: ${slug}. İnsan moduna geçiliyor...`);
 
+    // --------------------------------------------------------
+    // AŞAMA 2: TAM İNSAN MODU (Resimli, Tıklamalı)
+    // --------------------------------------------------------
     try {
         page = await browser.newPage();
         await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
@@ -153,7 +159,9 @@ async function fetchCameraUrl(slug) {
                 await page.setExtraHTTPHeaders({ 'Referer': targetUrl });
                 await page.goto(iframeSrc, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(()=>{});
                 
-                const { width, height } = page.viewport();
+                // KRİTİK YAMA BURADA: Null gelirse varsayılan 1280x720 çözünürlük kullan
+                const { width, height } = page.viewport() || { width: 1280, height: 720 };
+                
                 await page.mouse.move(width / 2, height / 2);
                 await new Promise(r => setTimeout(r, 1000)); 
                 await page.mouse.click(width / 2, height / 2).catch(() => {});
