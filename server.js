@@ -63,7 +63,7 @@ async function fetchCameraUrl(slug) {
         
         page.on('request', request => {
             const url = request.url();
-            // KAYSERİ FİLTRESİ: .m3u8 içinde _tk (token) veya chunklist geçiyorsa yakala
+            // KAYSERİ FİLTRESİ
             if (url.includes('.m3u8') && (url.includes('_tk') || url.includes('chunklist'))) {
                 foundUrl = url;
             }
@@ -75,7 +75,6 @@ async function fetchCameraUrl(slug) {
             }
         });
 
-        // KAYSERİ URL YAPISI BURAYA GELDİ
         const targetUrl = `https://tv.kayseri.bel.tr/${slug}`;
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(()=>{});
 
@@ -226,8 +225,7 @@ app.get('/play/:slug', (req, res) => {
 });
 
 app.get('/iptv.m3u', (req, res) => {
-    // DİKKAT: Yeni Render url'ni buraya yapıştırmayı unutma
-    const baseUrl = "https://kayseri-test-api.onrender.com"; 
+    const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
     let m3uContent = "#EXTM3U\n\n";
     m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", CUMHURİYET MEYDANI\n" + `${baseUrl}/play/cumhuriyet-meydani-2\n\n`;
     m3uContent += "#EXTINF:-1 tvg-id=\"\" tvg-logo=\"\" group-title=\"Kayseri\", HİSARCIK DİVAN\n" + `${baseUrl}/play/hisarcik-divan-ust\n\n`;
@@ -239,8 +237,7 @@ app.get('/iptv.m3u', (req, res) => {
 
 app.get('/iptv/:slug.m3u', (req, res) => {
     const slug = req.params.slug;
-    // DİKKAT: Yeni Render url'ni buraya yapıştırmayı unutma
-    const baseUrl = "https://kayseri-test-api.onrender.com"; 
+    const baseUrl = "https://kayseri-mobese-api.onrender.com"; 
     if (!streamCache[slug]) return res.status(404).send("Geçersiz kamera.");
     
     const isimler = { 
@@ -255,10 +252,10 @@ app.get('/iptv/:slug.m3u', (req, res) => {
     res.send(m3uContent);
 });
 
-app.get('/ping', (req, res) => res.status(200).send("Ayaktayım, Kayseri testte çalışıyorum! 🚀"));
+app.get('/ping', (req, res) => res.status(200).send("Ayaktayım, Kayseri API çalışıyor! 🚀"));
 
-// DİKKAT: Yeni Render url'ni buraya yapıştırmayı unutma
-const SUNUCU_URL = "https://kayseri-test-api.onrender.com/ping"; 
+// ALARM SİSTEMİ: Yeni Render adresini pingler
+const SUNUCU_URL = "https://kayseri-mobese-api.onrender.com/ping"; 
 setInterval(async () => {
     try {
         const response = await fetch(SUNUCU_URL);
@@ -267,4 +264,4 @@ setInterval(async () => {
 }, 14 * 60 * 1000); 
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Çift Aşamalı Kayseri Sunucu Aktif! Port: ${PORT}`));s
+app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Çift Aşamalı Kayseri Sunucu Aktif! Port: ${PORT}`));
